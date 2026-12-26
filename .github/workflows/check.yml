@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: MIT
+name: Check component
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  host:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify generated tables
+        run: |
+          python3 baseband/gen_e0_tables.py | cmp - baseband/e0_tables.inc
+          python3 sbc/gen_fast_filter.py
+          git diff --exit-code
+      - run: test/run.sh
+
+  firmware:
+    runs-on: ubuntu-24.04
+    container: espressif/idf:v6.0.2
+    strategy:
+      matrix:
+        profile: [nopsram, psram, nimble]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build demo
+        shell: bash
+        working-directory: examples/a2dp_demo
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          source "$IDF_PATH/export.sh"
+          defaults=sdkconfig.defaults
+          case "$PROFILE" in
+            psram) defaults+=";sdkconfig.psram" ;;
+            nimble) defaults+=";sdkconfig.psram;sdkconfig.psram-small;$GITHUB_WORKSPACE/test/sdkconfig.nimble" ;;
+          esac
+          idf.py -DIDF_TARGET=esp32s3 -DSDKCONFIG_DEFAULTS="$defaults" build
+          idf.py merge-bin -o "$PWD/build/demo.bin"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a2dp-demo-${{ matrix.profile }}
+          path: examples/a2dp_demo/build/demo.bin
+          if-no-files-found: error

@@ -1,0 +1,1 @@
+From this directory, run `idf.py flash monitor` in an ESP-IDF shell to build and flash the demo to an ESP32-S3. Put your headphones or speaker in pairing mode, type `scan` in the serial monitor, then enter `connect <n>` using the device number shown. The demo streams a 440 Hz tone. Type `disconnect` to stop it.

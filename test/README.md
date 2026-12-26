@@ -1,0 +1,1 @@
+Run `./test/run.sh` from the repository root on macOS or Linux with a POSIX shell and GCC or Clang (C11 and C++17). The tests use `cc` and `c++` by default. Set `CC` and `CXX` to select other compiler executables. No ESP32-S3 or ESP-IDF installation is required.

@@ -1,0 +1,591 @@
+# SPDX-License-Identifier: MIT
+menu "S3 Bluetooth Classic A2DP source"
+    choice S3BT_CLASSIC_ID_POLICY
+        prompt "Classic device address"
+        default S3BT_AUTO_CLASSIC_ID
+        help
+            Stable mode derives a local Classic address with an ADV_IND
+            receive header from the Bluetooth MAC. This leaves the controller
+            address unchanged. Different manufacturer prefixes may collide.
+            Force a policy only when the old address format is known or the
+            peers can be paired again. Never switch a bonded device silently.
+        config S3BT_AUTO_CLASSIC_ID
+            bool "Stable for new installs, keep existing bonds"
+        config S3BT_STABLE_CLASSIC_ID
+            bool "Always use stable Classic identity"
+        config S3BT_LEGACY_CLASSIC_ID
+            bool "Always use the original nearest-LAP mapping"
+    endchoice
+    config S3BT_SAVE_AFH
+        bool "Remember good hopping channels across power cycles"
+        default n
+        help
+            Use 10 bytes under the key s3afh1 in the application store.
+            This is a weak preference for channels observed to work well
+            on this board. Fresh setup evidence and manual maps take
+            priority. Only write after radio shutdown when the channel
+            set has materially changed. With this off, history is RAM only.
+    config S3BT_FIRST_SLOT_PAGE
+        bool "Try the first page response slot when the peer phase is known"
+        default y
+        help
+            Use an inquiry clock or an observed page response to schedule
+            an ID and FHS just 1.25 ms apart. The controller must commit
+            both before it can check the first reply. It listens for the
+            second reply and verifies the link with a POLL. The ordinary
+            listening page train resumes after a bounded attempt. Disable
+            to use the listening page train throughout.
+    config S3BT_DEVICE_NAME
+        string "Local device name"
+        default "ESP32-S3 A2DP"
+        help
+            The name this device reports to the headset (LMP name request).
+            The application can change it at run time (s3bt_set_identity).
+    config S3BT_PIN
+        string "Legacy pairing PIN"
+        default "0000"
+        help
+            Used only with pre-2.1 devices that lack Secure Simple Pairing.
+            Anyone who records such a pairing and knows the PIN can recover
+            the link key, so a fixed, well-known PIN is weak; set one per
+            device where it matters (s3bt_set_identity at run time).
+    config S3BT_VOLUME
+        int "Initial output volume (percent)"
+        range 0 100
+        default 40
+    config S3BT_VOLUME_TOP
+        int "Where 100 percent stands on the loudness scale (100: full scale)"
+        range 50 100
+        default 90
+        help
+            The default ceiling of 90 corresponds to -5 dB. Setting the
+            ceiling to 100 allows full scale. The first nonzero setting
+            remains at -50 dB and zero always mutes the stream.
+    config S3BT_FADE_OUT_MS
+        int "Gap concealment: fade-out (ms)"
+        range 1 10
+        default 5
+        help
+            Repeat the last period of audio and fade it to silence if the
+            source runs dry. History uses 2 KiB for up to 5 ms and 4 KiB for
+            longer fades.
+
+    config S3BT_FADE_IN_MS
+        int "Gap concealment: fade-in (ms)"
+        range 1 20
+        default 8
+        help
+            Fade in when PCM becomes available after a gap.
+
+    config S3BT_LEAD_MS
+        int "Lead buffer: PCM kept queued ahead (ms)"
+        range 0 500
+        default 30
+        help
+            Reserve 192 bytes per millisecond of stereo PCM plus frame
+            alignment. Set zero to disable buffering. The initial allocation
+            limits later changes with s3bt_set_lead_ms().
+
+    menu "Task placement"
+        config S3BT_EVENT_PRIO
+            int "Event task priority"
+            range 1 24
+            default 2
+            help
+                Priority of the event callback task. Keep it below the link manager.
+        config S3BT_ISR_OWN_STACK
+            bool "The radio interrupt on its own stack"
+            default n
+            help
+                The radio's interrupt handlers run on a stack of the library's own
+                (S3BT_ISR_STACK bytes in its .bss, Xtensa trampoline radio/isr_stack.S)
+                instead of FreeRTOS's interrupt stack, which can then stay at
+                1536 bytes. The stack is part of the library's statics, so an app
+                that reuses those while the radio is off reuses it too.
+        config S3BT_PARK
+            bool "Park the library with the radio off (s3bt_park)"
+            default n
+            help
+                The radio turned off sends the device manager back to the wait it
+                has at a boot with the radio off, and s3bt_park() deletes the radio
+                worker: from then until the app calls the library again, nothing of
+                the library runs or is linked into its statics, so the app can
+                reuse their RAM (keeping their bytes) meanwhile.
+        config S3BT_ISR_STACK
+            int "The radio interrupt's own stack (bytes)"
+            depends on S3BT_ISR_OWN_STACK
+            default 2560
+        config S3BT_EVENT_STACK
+            int "Event task stack (bytes)"
+            default 4096
+        config S3BT_EVENT_QUEUE
+            int "Events queued for the callback"
+            range 4 64
+            default 16
+            help
+                The queue uses the link buffer memory class. Its storage is
+                separate from the event task stack. Allow one s3bt_event_t per
+                entry plus the FreeRTOS queue overhead.
+        config S3BT_APP_LINKER_MAPPING
+            bool "Application supplies the flash section mapping"
+            default n
+            help
+                Enable only if the application uses its own linker fragment to
+                place the radio, packet and audio sections in flash or IRAM.
+        comment "s3bt_start_ex can override worker priority, stack size and placement"
+        config S3BT_LMP_CORE
+            int "Link manager task (lmp): core (-1 = the controller's, 2 = either)"
+            range -1 2
+            default -1
+            help
+                The link manager runs AVDTP, the PCM callback and the SBC
+                encoder. Use -1 to follow the controller, 0 or 1 to pin the
+                task, or 2 to let the scheduler choose either core.
+        config S3BT_LMP_PRIO
+            int "Link manager task (lmp): priority"
+            range 1 24
+            default 6
+            help
+                Keep it above any app task that may run for more than a
+                millisecond on the same core, or the stream falls behind.
+        config S3BT_LMP_STACK
+            int "Link manager task (lmp): stack bytes"
+            range 4096 65536
+            default 8192
+            help
+                The memory allocation strategy controls worker stacks. The PCM pull
+                callback runs on this stack.
+        config S3BT_STREAMS_CORE
+            int "E0 batch task (br-streams): core (2 = either)"
+            range 0 2
+            default 1
+            help
+                Prepares E0 key streams for the coming exchanges on request
+                from the radio interrupt. Any core; proven on core 1 with the
+                controller on core 1.
+        config S3BT_STREAMS_PRIO
+            int "E0 batch task (br-streams): priority"
+            range 1 24
+            default 5
+        config S3BT_STREAMS_STACK
+            int "E0 batch task (br-streams): stack bytes"
+            range 2048 65536
+            default 4096
+        config S3BT_RADIO_PRIO
+            int "Controller start task (s3-classic): priority"
+            range 1 24
+            default 3
+        config S3BT_RADIO_STACK
+            int "Controller start task (s3-classic): stack bytes (internal RAM)"
+            range 3072 65536
+            default 4608
+        config S3BT_DEVICES_PRIO
+            int "Device manager task (br-devices): priority"
+            range 1 24
+            default 3
+        config S3BT_DEVICES_STACK
+            int "Device manager task (br-devices): stack bytes"
+            range 4096 65536
+            default 8192
+    endmenu
+
+    config S3BT_PSRAM_HEAP
+        bool
+        default y if SPIRAM && (SPIRAM_USE_CAPS_ALLOC || SPIRAM_USE_MALLOC)
+
+    config S3BT_PSRAM_BSS
+        bool
+        default y if S3BT_PSRAM_HEAP && SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY
+
+    config S3BT_PSRAM_STACKS
+        bool
+        default y if S3BT_PSRAM_HEAP && FREERTOS_TASK_CREATE_ALLOW_EXT_MEM
+
+    choice S3BT_MEM_ALLOC_MODE
+        prompt "Memory allocation strategy"
+        default S3BT_MEM_ALLOC_MODE_BALANCED if S3BT_PSRAM_BSS || S3BT_PSRAM_STACKS
+        default S3BT_MEM_ALLOC_MODE_INTERNAL
+        help
+            Select where the component keeps its data. The board controls
+            PSRAM support. Enable its heap and external BSS options for
+            buffers, and FreeRTOS external task stacks for worker stacks.
+            The controller bootstrap stack and interrupt control structures
+            always stay internal. This setting leaves code placement, audio
+            format and buffer sizes unchanged.
+
+        config S3BT_MEM_ALLOC_MODE_INTERNAL
+            bool "Internal RAM only"
+            help
+                Use internal RAM even when the application uses PSRAM.
+
+        config S3BT_MEM_ALLOC_MODE_BALANCED
+            bool "Balanced PSRAM use"
+            depends on S3BT_PSRAM_BSS || S3BT_PSRAM_STACKS
+            help
+                Use PSRAM where available for link state, radio tables
+                and worker stacks. Keep PCM, media packets, encoder state
+                and scratch buffers in internal RAM to limit cache traffic.
+
+        config S3BT_MEM_ALLOC_MODE_EXTERNAL
+            bool "Prefer PSRAM"
+            depends on S3BT_PSRAM_BSS
+            help
+                Also place PCM, media packets, encoder state and scratch
+                buffers in PSRAM. Check CPU load and underruns with the
+                rest of the application running.
+
+        config S3BT_MEM_ALLOC_MODE_CUSTOM
+            bool "Custom placement (advanced)"
+            depends on S3BT_PSRAM_BSS || S3BT_PSRAM_STACKS
+    endchoice
+
+    comment "Enable PSRAM heap and external BSS in the board configuration for external buffers"
+        depends on SPIRAM && !S3BT_PSRAM_BSS
+
+    config S3BT_EVENT_STACK_PSRAM
+        bool "Event callback stack in PSRAM"
+        depends on S3BT_PSRAM_STACKS && !S3BT_MEM_ALLOC_MODE_INTERNAL
+        default n
+        help
+            Enable only if the callback never writes flash or NVS.
+            Flash operations can disable the cache while this stack is in use.
+            Keeping the stack internal costs 4 KiB by default.
+
+    menu "Advanced memory placement"
+        visible if S3BT_MEM_ALLOC_MODE_CUSTOM
+
+        config S3BT_MEM_LINK_PSRAM
+            bool "Link state and control buffers in PSRAM" if S3BT_MEM_ALLOC_MODE_CUSTOM
+            depends on S3BT_PSRAM_BSS
+            default y if !S3BT_MEM_ALLOC_MODE_INTERNAL
+            help
+                Includes the event queue, signalling, saved devices and prepared streams.
+
+        config S3BT_MEM_TABLES_PSRAM
+            bool "Radio tables in PSRAM" if S3BT_MEM_ALLOC_MODE_CUSTOM
+            depends on S3BT_PSRAM_BSS
+            default y if !S3BT_MEM_ALLOC_MODE_INTERNAL
+            help
+                Receive windows, inquiry descriptors and channel observations.
+
+        config S3BT_MEM_STACKS_PSRAM
+            bool "Worker stacks in PSRAM" if S3BT_MEM_ALLOC_MODE_CUSTOM
+            depends on S3BT_PSRAM_STACKS
+            default y if !S3BT_MEM_ALLOC_MODE_INTERNAL
+            help
+                Applies to lmp, br-devices and br-streams (20 KiB by default).
+
+        config S3BT_MEM_PCM_PSRAM
+            bool "PCM buffers in PSRAM" if S3BT_MEM_ALLOC_MODE_CUSTOM
+            depends on S3BT_PSRAM_BSS
+            default y if S3BT_MEM_ALLOC_MODE_EXTERNAL
+            help
+                Includes the 16.9 KiB pool, the 7 KiB default lead queue,
+                the encoder input and the gap concealment history.
+
+        config S3BT_MEM_AUDIO_PSRAM
+            bool "Media packet queue in PSRAM" if S3BT_MEM_ALLOC_MODE_CUSTOM
+            depends on S3BT_PSRAM_BSS
+            default y if S3BT_MEM_ALLOC_MODE_EXTERNAL
+            help
+                Four encoded media packets shared with the radio interrupt.
+
+        config S3BT_MEM_SBC_PSRAM
+            bool "SBC workspace in PSRAM" if S3BT_MEM_ALLOC_MODE_CUSTOM
+            depends on S3BT_PSRAM_BSS
+            default y if S3BT_MEM_ALLOC_MODE_EXTERNAL
+            help
+                Encoder parameters, subband buffers and analysis state.
+
+        config S3BT_MEM_SCRATCH_PSRAM
+            bool "Encoder and cipher scratch in PSRAM" if S3BT_MEM_ALLOC_MODE_CUSTOM
+            depends on S3BT_PSRAM_BSS
+            default y if S3BT_MEM_ALLOC_MODE_EXTERNAL
+            help
+                Frequently accessed arrays used by the filter and packet processing.
+
+        config S3BT_SBC_SCRATCH_INTERNAL
+            bool "Borrow internal RAM for encoder scratch during streaming"
+            depends on S3BT_MEM_ALLOC_MODE_CUSTOM && S3BT_MEM_SCRATCH_PSRAM
+            default n
+            help
+                Request about 3.8 KiB through s3bt_set_internal_ask at the
+                start of a stream. Fall back to PSRAM if unavailable.
+    endmenu
+
+    menu "Hot path placement"
+        comment "Keep streaming code in IRAM to limit flash cache misses"
+        config S3BT_IRAM_RADIO_ISR
+            bool "Radio interrupt handlers in IRAM"
+            default y
+            help
+                radio.c's controller hooks run for every Classic event:
+                slot booking (arb), event programming (prog: TX build, hop
+                and RX decode), reply decoding (decode_poll), descriptor
+                sampling, inquiry, and the E0 lookup (cipher_frame).
+        config S3BT_IRAM_ISR_HOT
+            bool "Limit IRAM to streaming interrupt handlers"
+            depends on S3BT_IRAM_RADIO_ISR
+            default y
+            help
+                Keep the streaming path in IRAM and the less frequent
+                inquiry and connection handlers in flash. Disable to place
+                all radio handlers in IRAM.
+
+        config S3BT_IRAM_PACKET_CODING
+            bool "Packet coding in IRAM/DRAM"
+            default y
+            help
+                Access code, HEC, 1/3 and 2/3 FEC, whitening and CRC-16 for
+                every packet sent and received, and their tables.
+        config S3BT_IRAM_HOP
+            bool "Hop selection in IRAM/DRAM"
+            default y
+        config S3BT_IRAM_AUDIO
+            bool "SBC encoder and PCM conversion in IRAM"
+            default y
+            help
+                The per-frame audio path, 344 frames a second at 44.1 kHz:
+                the eight-subband analysis filter and DCT, joint stereo,
+                bit allocation, packing and the resampler, and the filter
+                taps in DRAM.
+        config S3BT_IRAM_E0
+            bool "E0 cipher in IRAM/DRAM"
+            default y
+            help
+                The E0 keystream generator, used ahead of time by the
+                br-streams task and in the interrupt when the prepared
+                stream misses.
+    endmenu
+
+    menu "Advanced streaming settings"
+        config S3BT_ENCODE_AHEAD
+            bool "Encode up to two packets per wakeup"
+            default y
+            help
+                Encode a second packet when PCM and queue space are available.
+                This reduces task wakeups. Change at runtime with
+                s3bt_set_encode_ahead().
+
+        config S3BT_LEAN_PROG_PUSH
+            bool "Lean event programming"
+            default y
+            help
+                Write common scheduler entries directly to reduce interrupt
+                latency. Unusual events still use the ROM scheduler.
+
+        config S3BT_LEAN_FRAME_CBK
+            bool "Lean end-of-event callbacks"
+            default y
+            help
+                Skip BLE advertising and reporting work for ordinary Classic
+                exchanges. Use the ROM callbacks for inquiry, paging and
+                shutdown.
+
+        config S3BT_MAX_LAG_MS
+            int "Most a stream may fall behind before skipping (ms)"
+            range 100 2000
+            default 600
+            help
+                If playback falls behind by more than this interval, discard
+                queued PCM to catch up. A larger value lets the link recover
+                from longer stalls at the cost of additional delay. Adjust the
+                limit at run time with s3bt_set_max_lag_ms().
+
+        config S3BT_E0_INTERLEAVE
+            bool "Spread predicted E0 work across scheduler ticks"
+            depends on FREERTOS_HZ >= 100
+            default n
+            help
+                For latency-sensitive workloads, prepare the following batch
+                while the current one is in use. Each part runs after a queue
+                timeout, allowing other tasks to run in between. Actual radio
+                requests take priority. A missed prediction or the first batch
+                still uses the synchronous path. Costs one extra link buffer
+                (6016 bytes at full DH3) and a few extra task wakeups.
+                Leave off for minimum average CPU and memory use.
+
+        config S3BT_SBC_SILENCE_CACHE
+            bool "Reuse identical silent joint-stereo frames"
+            default y
+            help
+                Once the analysis history is silent, repeat the plain SBC payload
+                for exact zeros. Uses about 128 bytes. No change to radio pacing.
+
+        config S3BT_MEDIA_SDU_BYTES
+            int "Media SDU capacity (bytes)"
+            range 200 1100
+            default 736
+            help
+                The largest media packet (L2CAP SDU, RTP header and all) the
+                library builds; four of them make the media queue. 736 holds
+                four 3-slot packets (8 frames at bitpool 35); the peer's MTU
+                caps every packet. 320 holds one 3-slot packet's worth of SBC
+                (2 frames at bitpool 35) and saves 1.6 KB.
+
+        config S3BT_MEDIA_SDU_FILL_DEFAULT
+            bool "Fill media SDUs up to the capacity at the same air cost"
+            default y
+            help
+                When two packings put as many SBC frames in each 3-slot
+                packet, take the larger SDU to reduce scheduling overhead.
+
+        config S3BT_MEDIA_DH5
+            bool "5-slot media packets (DH5) when the peer allows them"
+            default n
+            help
+                Allow experimental five-slot packets when the peer supports
+                them. They can carry up to 234 bytes instead of 183. If the peer
+                refuses, the link uses three-slot packets.
+    endmenu
+
+    menu "Reconnect timing"
+        config S3BT_PAGE_BACKOFF
+            bool "Page an absent device in trains with growing gaps"
+            default y
+            help
+                Paging a remembered device that does not answer keeps the
+                controller busy every few milliseconds (each page event wakes
+                its task). With this on, paging runs in trains of
+                S3BT_PAGE_TRAIN_MS, then stops for 1, 2, 5, 10, 20 and from then
+                on 30 s. A command (connect, scan, power) starts again from the
+                first train; a lost link pages without a gap for
+                S3BT_PAGE_RELINK_MS first.
+        config S3BT_PAGE_TRAIN_MS
+            int "Page train length (ms)"
+            depends on S3BT_PAGE_BACKOFF
+            range 2560 60000
+            default 10240
+        config S3BT_PAGE_GAP_MAX_S
+            int "Longest gap between page trains (s)"
+            depends on S3BT_PAGE_BACKOFF
+            range 1 30
+            default 30
+            help
+                The gaps grow 1, 2, 5, 10, 20, 30 s up to this. A device switched
+                on in a gap waits for the next train: at most this plus a train.
+        config S3BT_PAGE_RELINK_MS
+            int "Paging without gaps after a lost link (ms)"
+            depends on S3BT_PAGE_BACKOFF
+            range 2560 300000
+            default 30000
+    endmenu
+
+    config S3BT_DIAG
+        bool "Print run-time diagnostics"
+        default n
+        help
+            Periodically report encoder and radio CPU use, missed deadlines
+            and buffer underruns. Disabled builds omit diagnostic counters
+            and output.
+
+    config S3BT_DIAG_PERIOD_MS
+        int "Diagnostics period (ms)"
+        depends on S3BT_DIAG
+        range 1000 10000
+        default 5000
+    config S3BT_RADIO_TRACE
+        depends on S3BT_DIAG
+        bool "Print radio-side trace lines"
+        default n
+        help
+            Some trace lines are printed from controller callbacks; console
+            output there can disturb slot timing. For debugging only.
+    config S3BT_STORE_LEGACY_COPY
+        bool "Also store the device list in the old format 1"
+        default n
+        help
+            The device list is stored as format 2 (portable, checksummed,
+            validated) under the key "s3peers2"; format 1 (key "s3peers") is
+            always read when no format 2 list exists. With this on, every
+            change is also written as format 1, so older firmware that knows
+            only format 1 keeps the remembered devices.
+
+    config S3BT_TX_POWER_LEVEL
+        int "Transmit power (esp_power_level_t: 11 = +9 dBm, 15 = +20 dBm)"
+        range 0 15
+        default 11
+        help
+            Set at radio start for every event type. The default, 11
+            (+9 dBm), is Espressif's default BLE level. Higher levels (up
+            to 15, +20 dBm conducted) are an opt-in: with antenna gain
+            they can exceed a region's limit (EU/UK: 100 mW EIRP at
+            2.4 GHz), and checking that for the region and antenna is the
+            integrator's responsibility.
+
+            Regulatory (also in s3bt.h): this library is not Bluetooth
+            SIG qualified, so a product using it may not be described as
+            "Bluetooth" without its own qualification. It transmits with
+            the LE radio's modulation index (about 0.5; BR specifies
+            0.28-0.35). AFH must stay enabled: at an A2DP stream's
+            airtime the radio is adaptive equipment under EN 300 328
+            (EU/UK). The module's FCC/CE grants cover its WiFi and BLE
+            modes, not this transmission, so a commercial product needs
+            its own radio testing. The +9 dBm default is the BLE default;
+            +20 dBm is an opt-in, and the region and antenna are the
+            integrator's responsibility.
+
+    menu "Link power saving"
+        config S3BT_IDLE_POLL_SLOTS
+            int "Poll interval of an idle connected link (slots)"
+            range 10 400
+            default 40
+            help
+                Connected, no A2DP stream and no signalling for about a
+                second: the central polls the peer every this many slots
+                (625 us each) instead of every 10 slots (6.25 ms), the
+                Classic default Tpoll being 40 slots (25 ms). The peer
+                stays in active mode, so nothing has to be negotiated.
+                Any queued packet or received payload returns to the full
+                rate at the next exchange. Rounded down to an even number.
+                10 keeps the old behaviour. Expected: about a quarter of
+                the radio-on time of an idle link at the default.
+
+        config S3BT_LINK_LOSS_MS
+            int "Link loss time while polling slowly or sniffing (ms)"
+            range 1000 20000
+            default 4000
+            help
+                With slow idle polling or sniff, the link counts as lost
+                when no peer packet has been decoded for this long (and
+                never less than six sniff intervals). At the full rate
+                the old rule stays: 400 unanswered exchanges (2-2.5 s).
+                Keep it below the peer's link supervision timeout
+                (20 s by default).
+
+        config S3BT_SNIFF
+            bool "Sniff mode on an idle link"
+            default y
+            help
+                Request periodic exchanges when the link is idle to save
+                power. Normal polling resumes for signalling and audio. This
+                mode has not been verified on hardware.
+
+        config S3BT_SNIFF_IDLE_MS
+            int "Idle time before asking for sniff (ms)"
+            depends on S3BT_SNIFF
+            range 500 600000
+            default 5000
+
+        config S3BT_SNIFF_INTERVAL_SLOTS
+            int "Requested sniff interval (slots)"
+            depends on S3BT_SNIFF
+            range 32 4096
+            default 800
+            help
+                800 slots = 500 ms. Rounded down to an even number.
+
+        config S3BT_SNIFF_MODEM_SLEEP
+            bool "Let the controller modem-sleep while in sniff"
+            depends on S3BT_SNIFF && BT_CTRL_MODEM_SLEEP_MODE_1
+            default n
+            help
+                Needs BT_CTRL_MODEM_SLEEP (main-crystal low power clock
+                recommended). The radio then disables controller modem
+                sleep at start and enables it only while the link is in
+                sniff, where the gaps between reservations are long; the
+                ROM sleeps up to the next booked event. Untested: watch
+                that the whitening and test-mode register bits the
+                baseband sets survive a sleep, and the wake-up margin.
+    endmenu
+endmenu

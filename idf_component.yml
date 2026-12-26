@@ -1,0 +1,21 @@
+## Install in components/s3_bt_classic. See include/s3bt.h for required settings.
+version: "0.1.0"
+description: >-
+  Bluetooth Classic (BR) A2DP source for the ESP32-S3, through the S3 ROM BLE
+  controller: paging, pairing, E0 encryption, AVDTP and an SBC encoder tuned
+  for the S3.
+targets:
+  - esp32s3
+## Own work, MIT (host/, baseband/) and Apache 2.0 (the Bluedroid SBC
+## encoder in sbc/encoder/ and the files derived from it): see LICENSE.
+license: "MIT AND Apache-2.0"
+dependencies:
+  ## Release builds use ESP-IDF v6.0.2.
+  idf: ">=6.0"
+files:
+  exclude:
+    - "examples/**/build*/**"
+    - "examples/**/sdkconfig"
+    - "examples/**/sdkconfig.old"
+    - "examples/**/managed_components/**"
+    - "examples/**/dependencies.lock"

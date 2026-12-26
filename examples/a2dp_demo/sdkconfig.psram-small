@@ -1,0 +1,6 @@
+# For an octal PSRAM board, layer this on sdkconfig.psram.
+#   idf.py -B build-small -DSDKCONFIG=build-small/sdkconfig \
+#     -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.psram;sdkconfig.psram-small" build
+CONFIG_S3BT_MEM_ALLOC_MODE_EXTERNAL=y
+# The demo callback never writes flash. Keep this off if your callback does.
+CONFIG_S3BT_EVENT_STACK_PSRAM=y

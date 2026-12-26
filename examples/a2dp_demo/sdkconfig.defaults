@@ -1,0 +1,29 @@
+# By default the demo needs only internal RAM. See sdkconfig.psram for octal PSRAM.
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_SPIRAM=n
+CONFIG_FREERTOS_HZ=1000
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+# Bluetooth: the ROM LE controller only (no host stack). The Classic
+# baseband hooks the ROM scheduler, so the controller must run from ROM.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_CONTROLLER_ONLY=y
+CONFIG_BT_CTRL_PINNED_TO_CORE_1=y
+CONFIG_BT_CTRL_RUN_IN_FLASH_ONLY=n
+CONFIG_BT_CTRL_BLE_MAX_ACT=2
+CONFIG_BT_CTRL_BLE_MASTER=n
+CONFIG_BT_CTRL_BLE_SECURITY_ENABLE=n
+# The raw radio consumes scan descriptors directly.
+CONFIG_BT_CTRL_BLE_ADV_REPORT_FLOW_CTRL_SUPP=n
+CONFIG_BT_CTRL_BLE_SCAN_DUPL=n
+# radio.c refuses to build with PHY calibration data kept in flash.
+CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE=n
+# The Classic radio peaked at about 1600 bytes on its interrupt core.
+CONFIG_FREERTOS_ISR_STACKSIZE=4096
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=4096
+
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+
+# Console on the S3's native USB Serial/JTAG (boards without a UART bridge).
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y

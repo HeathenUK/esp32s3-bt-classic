@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: MIT
+# The S3 eight-subband filter owns its history. The Bluedroid encoder's own
+# analysis buffers are only initialised, so they follow the SBC workspace
+# class (S3BT_MEM_SBC).
+[scheme:s3bt_vendor_bss]
+entries:
+    if S3BT_MEM_SBC_PSRAM = y:
+        bss -> extern_ram
+    else:
+        bss -> dram0_bss
+
+# The radio interrupt's hot handlers when they stay in flash
+# (S3BT_IRAM_RADIO_ISR off): their one input section in a single range,
+# _s3bt_hot_start/_s3bt_hot_end, for an application's cache lock.
+[sections:s3bt_hot]
+entries:
+    .s3bthot.literal+
+    .s3bthot.text+
+
+[sections:s3bt_aud]
+entries:
+    .s3btaud.literal+
+    .s3btaud.text+
+
+[sections:s3bt_pkt]
+entries:
+    .s3btpkt.literal+
+    .s3btpkt.text+
+
+[scheme:s3bt_hot_flash]
+entries:
+    s3bt_hot -> flash_text
+    s3bt_pkt -> flash_text
+    s3bt_aud -> flash_text
+
+[mapping:s3bt_sbc]
+archive: libs3_bt_classic.a
+entries:
+    # (an application that maps the archive's "*" itself places these in its own linker fragment)
+    if S3BT_IRAM_RADIO_ISR != y && S3BT_APP_LINKER_MAPPING != y:
+        * (s3bt_hot_flash);
+            s3bt_hot -> flash_text SURROUND(s3bt_hot),
+            s3bt_pkt -> flash_text SURROUND(s3bt_pkt),
+            s3bt_aud -> flash_text SURROUND(s3bt_aud)
+    sbc_analysis (s3bt_vendor_bss)
+    sbc_encoder (s3bt_vendor_bss)
+    # Hot path placement: per-packet code to IRAM, its tables to DRAM.
+    if S3BT_IRAM_PACKET_CODING = y:
+        br_air (noflash)
+    if S3BT_IRAM_HOP = y:
+        br_hop (noflash)
+    if S3BT_IRAM_AUDIO = y:
+        fixed_sbc:s3bt_sbc_encode (noflash)
+        sbc_filter (noflash)
+        sbc_joint (noflash)
+        sbc_pack8 (noflash)
+        sbc_bandmajor (noflash)
+        sbc_dct:s3bt_SBC_FastIDCT8 (noflash)
+        sbc_enc_bit_alloc_ste (noflash)
+        resample:s3bt_rs_run (noflash)
+    if S3BT_IRAM_E0 = y:
+        br_crypto:e0_packet (noflash)
+        br_crypto:e0_stream_words (noflash)
+        br_crypto:br_crypto_e0_xor (noflash)
+        br_crypto:br_crypto_e0_keystream (noflash)
+        br_crypto:e0_pairs (noflash)
+        br_crypto:e0_triples (noflash)
+        br_crypto:e0_grouped_bits (noflash)

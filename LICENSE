@@ -1,0 +1,57 @@
+s3_bt_classic: which license covers which files
+================================================
+
+The component uses two licences. The SPDX expression in idf_component.yml is
+
+    MIT AND Apache-2.0
+
+
+Apache License 2.0 (full text: LICENSES/Apache-2.0.txt)
+-------------------------------------------------------
+
+The Bluedroid SBC encoder, carried unmodified from ESP-IDF
+(components/bt/host/bluedroid/external/sbc/encoder, identical in ESP-IDF
+v6.0.2 and master), each file with its original Broadcom copyright and
+license header:
+
+    sbc/encoder/include/*.h
+    sbc/encoder/srce/*.c
+
+The component compiles them under s3bt_ names (sbc/s3bt_sbc_names.h, forced in
+by CMakeLists.txt); the files themselves are not changed. Upstream ships no
+NOTICE file for this code.
+
+Files derived in part from that encoder, changed for s3_bt_classic; each
+carries a notice naming the original copyright, the license and the change
+(Apache 2.0 section 4(b)):
+
+    sbc/sbc_filter.c          sbc/sbc_joint.c        sbc/sbc_bandmajor.c
+    sbc/sbc_pack8.c           sbc/sbc_cosine.h       sbc/gen_fast_filter.py
+    sbc/sbc_fast_taps.inc     test/sbc_host/sbc_reference.inc
+    sbc/sbc_port/common/bt_target.h  sbc/sbc_port/osi/allocator.h
+    sbc/sbc_port/stack/bt_types.h
+
+
+MIT License (host/LICENSE, with host/NOTICE)
+--------------------------------------------
+
+    host/       the LMP, L2CAP, SDP, AVDTP and AVRCP engines and the
+                reference SBC encoder (Copyright (c) 2026 Ernest Domaradzki
+                (visual_form), from esp32-p4-c6-le-audio's Soft-BR Classic
+                code)
+    baseband/   the Soft-BR baseband helpers (air framing, hop selection,
+                packet headers, security primitives), from the same
+                project, credited to Ernest Domaradzki under the same MIT
+                terms, and since substantially modified for the ESP32-S3
+                (bit-sliced E0, whitening folded into key streams,
+                word-wide CRC and packet build). The following files are covered by
+                LICENSES/MIT.txt:
+                baseband/s3bt_identity.c and .h, br_inq_carrier.c and .h, e0_setup.h,
+                e0_tables.inc and gen_e0_tables.py (new work, listed below).
+
+
+MIT License (LICENSES/MIT.txt), Copyright (c) 2026 HeathenUK
+---------------------------------------------------------------
+
+The MIT licence in LICENSES/MIT.txt covers all remaining source files,
+including the build files, the demo and the tests.

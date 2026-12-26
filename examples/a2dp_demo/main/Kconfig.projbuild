@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: MIT
+menu "A2DP source demo"
+    config A2DP_DEMO_STORE_NVS
+        bool "Keep demo pairings in the s3bt NVS namespace"
+        default y
+        help
+            Disable for RAM-only pairings. The demo leaves partition
+            recovery to the application if NVS initialisation fails.
+    config A2DP_DEMO_PEER_ADDR
+        string "Headset address (AA:BB:CC:DD:EE:FF, empty = search)"
+        default ""
+        help
+            When set and no device is remembered yet, connect to this address
+            instead of searching. Put the headset in pairing mode first.
+    config A2DP_DEMO_AUTO_CONNECT
+        bool "Search and connect to the first audio device found"
+        default n
+        help
+            With no remembered device and no address set, run an inquiry and
+            connect to the first device whose class of device is audio.
+    config A2DP_DEMO_QUALITY_LEVEL
+        int "Quality level (-2 speech .. 0 good .. +2 max)"
+        range -2 2
+        default 0
+        help
+            s3bt_set_quality at start: -2 speech, -1 lighter, 0 good, +1 high,
+            +2 max (table in s3bt.h). The console's "quality <n>" changes it
+            from the next connection.
+    config A2DP_DEMO_PREFERRED_HZ
+        int "Preferred sample rate (0 = the library's rate rule)"
+        default 0
+        help
+            Power-user override: asks the headset for this SBC rate first
+            (16000, 32000, 44100 or 48000) through s3bt_set_codec_prefs. 0
+            keeps the rate rule: the source's own rate at 44.1/48 kHz, else
+            the highest the headset offers at or below it.
+endmenu
